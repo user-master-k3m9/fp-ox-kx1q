@@ -5379,8 +5379,21 @@ const abHtml=q=>{const ab=q.abbr.map(k=>ABBR.find(a=>a[0]===k));return ab.length
 const wHtml=q=>q.w?`<div><h4>ことばメモ</h4><dl class="words">${q.w.map(w=>`<div><dt><ruby>${w[0]}<rt>${w[1]}</rt></ruby></dt><dd>${w[2]}</dd></div>`).join("")}</dl></div>`:"";
 const figHtml=q=>{const fig=q.fig&&FIGS[q.fig];return fig?`<figure class="fig" style="margin:0">${fig.html()}<figcaption class="cap">${fig.cap}</figcaption></figure>`:""};
 
-const prevBtn=()=>S.i>0||S.i<S.results.length?`<div class="qnav">${S.i>0?`<button class="btn sub" data-act="prev">← 前の問題を見る</button>`:""}${S.view==="quiz"&&S.i<S.results.length?`<button class="btn sub" data-act="next">解かずに次の問題へ</button>`:""}</div>`:"";
+const prevBtn=()=>`<div class="qnav"><button class="btn sub" data-act="peek">解説だけ見る（記録しない）</button>${S.i>0?`<button class="btn sub" data-act="prev">← 前の問題を見る</button>`:""}${S.view==="quiz"&&S.i<S.results.length?`<button class="btn sub" data-act="next">解かずに次の問題へ</button>`:S.view==="quiz"&&S.i+1<S.list.length?`<button class="btn sub" data-act="skip">解かずに次の問題へ（この問題は最後に回す）</button>`:""}</div>`;
+let PEEK=null;  /* 解説だけ見ている問題（記録には残さない） */
 function quiz(){
+  const _pk=S.i+":"+S.list[S.i];if(PEEK!==_pk)PEEK=null;
+  if(!PEEK||S.picked!==null)return quiz0();
+  const _q=Q.find(x=>x.id===S.list[S.i]);S.picked=_q.a;JP=_pk;
+  try{quiz0()}finally{S.picked=null}
+  const sm=app.querySelector(".selfmark");if(sm)sm.remove();
+  const nb=document.getElementById("nextBtn");if(nb&&!(S.i<S.results.length)){if(S.i+1<S.list.length){nb.dataset.act="skip";nb.textContent="解かずに次の問題へ（この問題は最後に回す）"}else{nb.dataset.act="skipend"}}
+  const v=app.querySelector(".verdict");
+  if(v){v.className="verdict peek";v.style.background="rgba(128,128,128,.12)";v.innerHTML=`<span class="big">👀</span><div><h3>解説だけ表示中</h3><p>正解は「<b>${isMC(_q)?MK[_q.a]:_q.a?"○ 正しい":"× まちがい"}</b>」です。この問題は記録に残していません（解いた回数・○×・復習の予定はそのまま）。</p><button type="button" class="btn sub" data-act="unpeek" style="margin-top:6px">やっぱり自分で解く</button></div>`}
+}
+/* まだ解いていない問題を後回しにする（記録の順番がずれないよう、リストの最後へ移す） */
+function skip(){if(S.i<S.results.length||S.i+1>=S.list.length)return;const id=S.list.splice(S.i,1)[0];S.list.push(id);if(S.picks&&S.picks.length>S.i){S.picks.splice(S.i,1)}PEEK=null;go(S.i)}
+function quiz0(){
   { const _k = S.i + ":" + S.list[S.i]; if (_k !== LASTK) { JP = null; LASTK = _k; if (S.picked !== null) S.picked = null; } }   /* 開き直した問題は、まっさらな状態から解ける */
   const q=Q.find(x=>x.id===S.list[S.i]);const f=FIELDS[q.c];const answered=S.picked!==null;
   const ok=answered&&(S.picked===q.a);const mc=isMC(q);const jt=q.t==="jt";
@@ -5474,7 +5487,7 @@ function resetBar(){const q=QI_(S.list[S.i]);if(!q)return;const c=FKEY(q),f=FIEL
 
 
 function pick(v){
-  if(S.picked!==null||S.i>S.results.length)return;
+  if(S.picked!==null||S.i>S.results.length||PEEK===S.i+":"+S.list[S.i])return;
   const q=Q.find(x=>x.id===S.list[S.i]);
   if(isMC(q)?typeof v!=="number"||v<0||v>=q.ch.length:typeof v!=="boolean")return;
   S.picked=v;if(!S.picks)S.picks=[];S.picks[S.i]=v;JP=S.i+":"+q.id;
@@ -5483,7 +5496,7 @@ function pick(v){
   render();
   const v2=document.querySelector(".verdict");if(v2&&v2.scrollIntoView)v2.scrollIntoView({behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth",block:"start"});
 }
-function next(){if(S.picked===null&&!(S.i<S.results.length))return;if(S.i+1<S.list.length){go(S.i+1)}
+function next(force){if(!force&&S.picked===null&&!(S.i<S.results.length))return;if(S.i+1<S.list.length){go(S.i+1)}
   else{if(S.mode==="mock"){const g=Q.find(q=>q.id===S.list[0]).g;const ok=S.results.filter(r=>r.ok).length;const pv=store.mock[g];store.mock[g]={ok,best:Math.max(ok,pv?pv.best:0),ts:Date.now()};save()}
     if(S.mode==="jmock"){const g=Q.find(q=>q.id===S.list[0]).g;const pt=Math.round(S.results.filter(r=>r.ok).length/S.results.length*100);const pv=store.jmock[g];store.jmock[g]={pt,best:Math.max(pt,pv?pv.best:0),ts:Date.now()};save()}
     dropSes(S.key);S.view="end";render();window.scrollTo(0,0)}}
@@ -5498,6 +5511,10 @@ app.addEventListener("click",e=>{
   else if(a==="jcase"){const c=jCases(g).find(x=>x.ck===b.dataset.k);if(c)resumeOr(g+":jt:"+c.ck,()=>c.ids,GRADES[g].name+"・実技・"+c.t)}
   else if(a==="review"){resumeOr(todayKey(g),()=>SRS.dueIds(qsOf(g).map(q=>q.id)),GRADES[g].name+"・今日の復習")}
   else if(a==="smark"){rate(S.list[S.i],b.dataset.g);render()}
+  else if(a==="peek"){PEEK=S.i+":"+S.list[S.i];render();const vd=document.querySelector(".verdict");if(vd&&vd.scrollIntoView)vd.scrollIntoView({block:"start"})}
+  else if(a==="unpeek"){PEEK=null;JP=null;render();window.scrollTo(0,0)}
+  else if(a==="skip"){skip()}
+  else if(a==="skipend"){PEEK=null;next(true)}
   else if(a==="unfold"){JP=S.i+":"+S.list[S.i];render()}
   else if(a==="path"){const k=+b.dataset.k,st=pathSteps(g).find(x=>x.k===k);resumeOr(g+":path:"+k,()=>pathList(g,k),GRADES[g].name+"・基本から順に（"+st.name+"）")}
   else if(a==="fxstart"){fxStart(b.dataset.s,"all")}
